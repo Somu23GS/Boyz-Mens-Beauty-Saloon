@@ -13122,7 +13122,7 @@ function endpointCandidates(primary) {
 function detectEndpoint() {
   // GitHub Pages / Netlify లాంటి చోట హోస్ట్ చేస్తే index.html లో ఒక లైన్:
   //   ఒక లైన్:  window.LOYALTY_ENDPOINT = '…/exec';   (site index.html లో head లో పెట్టండి — సెటప్ గైడ్ చూడండి)
-  const injected = String(window.LOYALTY_ENDPOINT || '').trim();
+  const injected = String(window.LOYALTY_ENDPOINT || 'https://script.google.com/macros/s/AKfycbzLJASdB91FgqvRowy14oF1FWQuA0Xl1T9oR_vXD1jga8seQd-usKqYVTJaCogTdhJ-/exec').trim();
   if (injected) return normaliseEndpoint(injected);
   const fixed = (APP_CONFIG.ENDPOINT || '').trim();
   if (fixed) return normaliseEndpoint(fixed);
