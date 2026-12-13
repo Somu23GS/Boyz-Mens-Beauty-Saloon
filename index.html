@@ -887,7 +887,9 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
   }
   function geoOn(shop) {
     if (!shop) return false;
-    return String(shop.geoRequired || '').toLowerCase() === 'yes' && shop.hasGeo === true;
+    var flag = String(shop.geoRequired || '').trim().toLowerCase();
+    var on = flag === 'yes' || flag === 'on' || flag === 'true' || flag === '1';
+    return on && shop.hasGeo === true;
   }
   function getPosition() {
     return new Promise(function (resolve) {
@@ -3003,9 +3005,14 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
     var links = data.links || {};
     var joinUrl = safeUrl(links.join);
     var locSet = !!(String(shop.shopLat || '').trim() && String(shop.shopLng || '').trim());
-    var locStatus = locSet
-      ? '✓ Saved: ' + esc(shop.shopLat) + ', ' + esc(shop.shopLng) + ' · location check is ' + (String(shop.geoRequired || '').toLowerCase() === 'yes' ? 'ON' : 'OFF')
-      : '⚠ Not set yet — stamps are NOT location-checked. Stand at the counter and tap the button above.';
+    var locFlag = String(shop.geoRequired || '').trim().toLowerCase();
+    var locOn = locFlag === 'yes' || locFlag === 'on' || locFlag === 'true' || locFlag === '1';
+    var radiusNow = Number(shop.shopRadiusM || 150);
+    var locStatus = !locSet
+      ? '⚠ Coordinates not set — Location check cannot run. Stamps are allowed from anywhere until you save your location above.'
+      : (locOn
+        ? '✓ Location check ON — stamps allowed only inside ' + radiusNow + ' m of ' + esc(shop.shopLat) + ', ' + esc(shop.shopLng) + '.'
+        : '✓ Coordinates saved — Location check OFF. Stamps are allowed from anywhere.');
     var staffUrl = safeUrl(links.staff);
     var demo = demoInfo();
     var qrBtn = function (url) {
@@ -3685,5 +3692,5 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
 })();
 
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a693afd6bb824015',t:'MTc5NzE1MTQ2Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a693afd6bb824015',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a69462e52872fc3c',t:'MTc5NzE1ODgwMA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a69462e52872fc3c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
