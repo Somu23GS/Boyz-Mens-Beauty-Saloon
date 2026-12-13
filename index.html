@@ -403,6 +403,8 @@ body:not([data-view="staff"]):not([data-view="owner"]) #staffLink{display:none}
 .person .mini.waiting{background:rgba(196,145,42,.13);color:#8a5b12}
 button.person{width:100%;text-align:left;font:inherit;cursor:pointer;color:inherit}
 .person .chev{color:#93a099;font-size:16px;flex:0 0 auto}
+.geo-steps{margin:10px 0 4px;padding-left:20px}
+.geo-steps li{font-size:11.5px;line-height:1.55;color:var(--muted);margin:4px 0}
 .person .who small.waitline{color:#8a5b12;font-weight:650}
 .empty{padding:30px 20px;text-align:center;border:1px dashed var(--line-strong);border-radius:18px;color:var(--muted);font-size:11.5px;line-height:1.5}
 .empty b{display:block;color:var(--ink);font-size:13px;margin-bottom:4px}
@@ -914,28 +916,49 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
   function getPosition() {
     return new Promise(function (resolve) {
       if (!navigator.geolocation) { resolve({ error: 'unsupported' }); return; }
-      var settled = false;
-      var timer = setTimeout(function () {
-        if (settled) return;
-        settled = true;
-        resolve({ error: 'timeout' });
-      }, 10000);
-      navigator.geolocation.getCurrentPosition(function (pos) {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve({
-          lat: Number(pos.coords.latitude),
-          lng: Number(pos.coords.longitude),
-          accuracy: Math.round(Number(pos.coords.accuracy) || 0)
+      var done = false;
+      var finish = function (value) { if (done) return; done = true; resolve(value); };
+      var attempt = function (options, next) {
+        var settled = false;
+        var timer = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          next({ error: 'timeout' });
+        }, options.timeout + 1500);
+        try {
+          navigator.geolocation.getCurrentPosition(function (pos) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            finish({
+              lat: Number(pos.coords.latitude),
+              lng: Number(pos.coords.longitude),
+              accuracy: Math.round(Number(pos.coords.accuracy) || 0)
+            });
+          }, function (err) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            next({ error: err && err.code === 1 ? 'denied' : 'unavailable' });
+          }, options);
+        } catch (e) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          next({ error: 'unsupported' });
+        }
+      };
+      attempt({ enableHighAccuracy: true, timeout: 18000, maximumAge: 0 }, function (first) {
+        if (first.error === 'denied' || first.error === 'unsupported') { finish(first); return; }
+        attempt({ enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }, function (second) {
+          finish(second.error ? (first.error === 'timeout' ? first : second) : second);
         });
-      }, function (err) {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve({ error: err && err.code === 1 ? 'denied' : 'unavailable' });
-      }, { enableHighAccuracy: true, timeout: 8500, maximumAge: 20000 });
+      });
     });
+  }
+
+  function isEmbeddedPage_() {
+    try { return window.top !== window.self; } catch (e) { return true; }
   }
   function staffGeoVerifyPrompt() {
     openModal(
@@ -991,21 +1014,38 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
 
   function showGeoHelp(reason) {
     var shop = (S.cfg && S.cfg.shop) || {};
+    var links = (S.cfg && S.cfg.links) || {};
     var radius = Number(shop.shopRadiusM || 150);
     var map = safeUrl(shop.mapUrl);
-    var detail = reason === 'denied'
-      ? 'Location permission is blocked. Open the browser site settings and allow Location for this page, then try again.'
-      : reason === 'unsupported'
-        ? 'This browser cannot read your location. Open the link in Chrome and allow Location.'
-        : 'We could not read your location. Stand near the shop entrance, turn on GPS, and try again.';
+    var openUrl = safeUrl(links.base || links.join || '');
+    var embedded = isEmbeddedPage_();
+    var detail;
+    if (embedded) {
+      detail = 'This page is running inside the Apps Script /exec link. Mobile browsers block GPS inside that page. Open the shop link below in Chrome instead.';
+    } else if (reason === 'denied') {
+      detail = 'Location is blocked for this site. Tap the lock icon in the address bar → Permissions → Location → Allow, then try again.';
+    } else if (reason === 'unsupported') {
+      detail = 'This browser cannot read location. Open the link in Chrome (Android) or Safari (iPhone).';
+    } else {
+      detail = 'GPS did not answer in time. Move near a window or outside, turn on Precise location, and try again.';
+    }
     openModal(
       '<div class="geo-modal">' +
         '<div class="geo-modal-icon">📍</div>' +
-        '<h3>You must be at the shop</h3>' +
+        '<h3>Turn on location</h3>' +
         '<p>Stamps are added only inside the shop area (about <b>' + radius + ' m</b>). This keeps every stamp genuine.</p>' +
         '<div class="subtle-box">' + esc(detail) + '</div>' +
+        '<ol class="geo-steps">' +
+          '<li>Turn on phone <b>Location (GPS)</b> and choose <b>Precise</b>.</li>' +
+          '<li>Android Chrome: <b>⋮ → Settings → Site settings → Location</b> → allow this site.</li>' +
+          '<li>iPhone: <b>Settings → Privacy → Location Services → Safari</b> → While Using.</li>' +
+        '</ol>' +
+        (openUrl ? '<div class="modal-actions" style="margin-top:6px">' +
+          '<a class="btn primary" href="' + esc(openUrl) + '" target="_blank" rel="noopener">Open shop link in browser</a>' +
+          '<button class="btn ghost" type="button" data-action="copy" data-copy="' + esc(openUrl) + '">Copy link for Chrome</button>' +
+        '</div>' : '') +
         '<div class="modal-actions">' +
-          '<button class="btn primary" type="button" data-action="retryStamp">Try again</button>' +
+          '<button class="btn ghost" type="button" data-action="retryStamp">Try again</button>' +
           '<button class="btn ghost" type="button" data-action="staffGeoVerify">Staff verify</button>' +
           (map ? '<a class="btn ghost" href="' + esc(map) + '" target="_blank" rel="noopener">Open map</a>' : '') +
           '<button class="btn ghost" type="button" data-action="closeModal">Not now</button>' +
@@ -1826,7 +1866,7 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
 
   function saveSession(result) {
     if (!result || !result.member || !result.token) return;
-    S.session = { memberId: result.member.id, token: result.token, name: result.member.name };
+    S.session = { memberId: result.member.id, token: result.token, name: result.member.name, demo: result.member.status === 'demo' };
     lsSet(SESSION_KEY, JSON.stringify(S.session));
   }
   function clearSession() {
@@ -1952,12 +1992,13 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
     if (!/^\d{4}$/.test(pin)) { formError(errorEl, 'PIN must be exactly 4 digits.'); return; }
     S.geoDraft = { name: name, phone: phone, pin: pin, ref: ref, tab: 'new' };
     var pos = { lat: '', lng: '' };
+    var button = form.querySelector('button[type="submit"]');
     if (geoOn(S.cfg && S.cfg.shop)) {
+      setBusy(button, true, 'Locating…');
       var spot = await getPosition();
-      if (!spot.lat) { showGeoHelp(spot.error); return; }
+      if (!spot.lat) { setBusy(button, false); showGeoHelp(spot.error); return; }
       pos = spot;
     }
-    var button = form.querySelector('button[type="submit"]');
     setBusy(button, true, 'Adding stamp…');
     try {
       var result = await callApi('checkin', { name: name, phone: phone, pin: pin, ref: ref, lat: pos.lat, lng: pos.lng, requestId: uid(), device: deviceId() });
@@ -1977,32 +2018,43 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
     if (!identifier) { formError(errorEl, 'Enter your mobile number or card ID.'); return; }
     if (!/^\d{4}$/.test(pin)) { formError(errorEl, 'PIN must be exactly 4 digits.'); return; }
     S.geoDraft = { identifier: identifier, pin: pin, tab: 'existing' };
-    var pos = { lat: '', lng: '' };
-    if (geoOn(S.cfg && S.cfg.shop)) {
-      var spot = await getPosition();
-      if (!spot.lat) { showGeoHelp(spot.error); return; }
-      pos = spot;
-    }
     var button = form.querySelector('button[type="submit"]');
     setBusy(button, true, 'Checking your card…');
+    var login;
     try {
-      var login = await callApi('login', { memberId: identifier, phone: identifier, pin: pin });
-      saveSession(login);
-      var result = await callApi('checkin', { token: login.token, lat: pos.lat, lng: pos.lng, requestId: uid(), device: deviceId() });
-      handleCheckinResult(result);
+      login = await callApi('login', { memberId: identifier, phone: identifier, pin: pin });
     } catch (e) {
       setBusy(button, false);
       var message = e.code === 'wrong_pin'
         ? 'Wrong PIN. Try again or ask at the counter.'
         : (e.code === 'not_found' ? 'No card found for that number. Choose “New customer” to create one.' : e.message);
       formError(errorEl, message);
+      return;
+    }
+    saveSession(login);
+    var isDemo = !!(login.member && login.member.status === 'demo');
+    var pos = { lat: '', lng: '' };
+    if (geoOn(S.cfg && S.cfg.shop) && !isDemo) {
+      setBusy(button, true, 'Locating…');
+      var spot = await getPosition();
+      if (!spot.lat) { setBusy(button, false); showGeoHelp(spot.error); return; }
+      pos = spot;
+    }
+    setBusy(button, true, 'Adding stamp…');
+    try {
+      var result = await callApi('checkin', { token: login.token, lat: pos.lat, lng: pos.lng, requestId: uid(), device: deviceId() });
+      handleCheckinResult(result);
+    } catch (e) {
+      setBusy(button, false);
+      toast(e.message, 'bad');
     }
   }
 
   async function doQuickStamp(button) {
     if (!S.session || !S.session.token) { renderShopCheckin(); return; }
     var pos = { lat: '', lng: '' };
-    if (geoOn(S.cfg && S.cfg.shop)) {
+    if (geoOn(S.cfg && S.cfg.shop) && !(S.session && S.session.demo)) {
+      if (button) { button.disabled = true; setBusy(button, true, 'Locating…'); }
       var spot = await getPosition();
       if (!spot.lat) {
         if (button) { setBusy(button, false); button.disabled = false; }
@@ -3782,5 +3834,5 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
 })();
 
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a694f3943e07c6e2',t:'MTc5NzE2NDcyNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a694f3943e07c6e2',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6951730c8764934',t:'MTc5NzE2NjE4NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6951730c8764934',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
