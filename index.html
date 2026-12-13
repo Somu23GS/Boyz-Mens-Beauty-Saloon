@@ -401,6 +401,8 @@ body:not([data-view="staff"]):not([data-view="owner"]) #staffLink{display:none}
 .person .act button.redeem{background:var(--gold);color:var(--green-3);font-size:14px}
 .person .act button:disabled{background:rgba(10,42,33,.1);color:#92a099;opacity:1;cursor:not-allowed}
 .person .mini.waiting{background:rgba(196,145,42,.13);color:#8a5b12}
+button.person{width:100%;text-align:left;font:inherit;cursor:pointer;color:inherit}
+.person .chev{color:#93a099;font-size:16px;flex:0 0 auto}
 .person .who small.waitline{color:#8a5b12;font-weight:650}
 .empty{padding:30px 20px;text-align:center;border:1px dashed var(--line-strong);border-radius:18px;color:var(--muted);font-size:11.5px;line-height:1.5}
 .empty b{display:block;color:var(--ink);font-size:13px;margin-bottom:4px}
@@ -816,6 +818,24 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
     var url = String(value || '').trim();
     if (!url) return '';
     return /^https?:\/\//i.test(url) ? url : '';
+  }
+  function coordPairText_(value) {
+    var text = String(value === undefined || value === null ? '' : value).trim();
+    if (!text) return null;
+    var patterns = [
+      /[?&](?:q|query|ll|center)=(-?\d{1,3}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/i,
+      /@(-?\d{1,3}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)/,
+      /!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/,
+      /^(-?\d{1,3}(?:\.\d+)?)\s*[,;]\s*(-?\d{1,3}(?:\.\d+)?)$/,
+      /^(-?\d{1,3}(?:\.\d+)?)\s+(-?\d{1,3}(?:\.\d+)?)$/
+    ];
+    var m = null;
+    for (var i = 0; i < patterns.length && !m; i++) m = text.match(patterns[i]);
+    if (!m) return null;
+    var lat = Number(m[1]);
+    var lng = Number(m[2]);
+    if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    return { lat: lat, lng: lng };
   }
   function uid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -1632,7 +1652,7 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
         '<span class="ci-brand-text"><b>' + esc(shop.name || 'Loyalty Card') + '</b><small>' + esc(shop.address || 'Scan · tap · collect stamps') + '</small></span>' +
       '</div>' +
       '<h1 class="ci-title">Scan. <span>Tap. Stamp.</span></h1>' +
-      '<p class="ci-sub">No app. No plastic card. Your stamps live in this phone and in the shop\'s Google Sheet.</p>' +
+      '<p class="ci-sub">No app. No plastic card. Just your phone — scan at the counter and collect your stamps.</p>' +
       '<div class="ci-stamps">' + strip + '<span class="ci-stamp-label">' + required + ' = ' + esc(reward) + '</span></div>' +
       '<div class="ci-rule"><span class="ci-rule-icon">◷</span><span><b>One stamp per visit.</b> Scan again on your next visit and the next stamp is added.</span></div>' +
     '</div>';
@@ -2474,6 +2494,7 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
         '<div class="searchbar">' + ICON_SEARCH + '<input id="staffSearch" type="search" autocomplete="off" placeholder="Name, phone or card ID" value="' + esc(S.searchQuery) + '"></div>' +
         '<div id="searchResults" style="margin-top:9px"></div>';
       if (S.searchQuery) runSearch(S.searchQuery);
+      else loadCustomerHistory();
     } else if (S.staffTab === 'recent') {
       body.innerHTML = recentHtml();
     } else {
@@ -2847,6 +2868,36 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
   }
 
   var searchTimer = 0;
+  async function loadCustomerHistory() {
+    var container = $('#searchResults');
+    if (!container || !S.staffPin) return;
+    var seq = ++S.searchSeq;
+    container.innerHTML = '<div class="empty">Loading customers…</div>';
+    try {
+      var result = await callApi('customers', { staffPin: S.staffPin, limit: 200 });
+      if (seq !== S.searchSeq) return;
+      var rows = result.customers || [];
+      if (!rows.length) {
+        container.innerHTML = '<div class="empty"><b>No customers yet</b>New cards will appear here after the first scan.</div>';
+        return;
+      }
+      container.innerHTML =
+        '<div class="section-head" style="margin:2px 2px 8px"><h3>Previous customers</h3><span>' + Number(result.total || rows.length) + ' total</span></div>' +
+        '<div class="result-list">' + rows.map(function (r) {
+          return '<button type="button" class="person" data-action="pickCustomer" data-name="' + esc(r.name) + '">' +
+            '<div class="avatar">' + esc(r.initials || initials(r.name)) + '</div>' +
+            '<div class="who"><b>' + esc(r.name) + '</b><small>' + (r.lastVisitAt ? 'last visit ' + esc(prettyDate(r.lastVisitAt)) : 'new card') + '</small></div>' +
+            '<span class="mini ' + (r.rewardReady ? 'ready' : '') + '">' + Number(r.stamps || 0) + '/' + Number(r.required || 6) + '</span>' +
+            '<span class="chev">›</span>' +
+          '</button>';
+        }).join('') + '</div>' +
+        '<p class="mini-note" style="margin-top:10px">Names and stamps only. Phone numbers stay private.</p>';
+    } catch (e) {
+      if (seq !== S.searchSeq) return;
+      container.innerHTML = '<div class="empty"><b>Could not load customers</b>' + esc(e.message) + '</div>';
+    }
+  }
+
   async function runSearch(query) {
     var container = $('#searchResults');
     if (!container) return;
@@ -3004,14 +3055,15 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
     var stats = data.stats || {};
     var links = data.links || {};
     var joinUrl = safeUrl(links.join);
-    var locSet = !!(String(shop.shopLat || '').trim() && String(shop.shopLng || '').trim());
+    var locPair = coordPairText_(shop.shopLat) || coordPairText_(shop.shopLng);
+    var locSet = !!locPair || !!(String(shop.shopLat || '').trim() && String(shop.shopLng || '').trim());
     var locFlag = String(shop.geoRequired || '').trim().toLowerCase();
     var locOn = locFlag === 'yes' || locFlag === 'on' || locFlag === 'true' || locFlag === '1';
     var radiusNow = Number(shop.shopRadiusM || 150);
     var locStatus = !locSet
       ? '⚠ Coordinates not set — Location check cannot run. Stamps are allowed from anywhere until you save your location above.'
       : (locOn
-        ? '✓ Location check ON — stamps allowed only inside ' + radiusNow + ' m of ' + esc(shop.shopLat) + ', ' + esc(shop.shopLng) + '.'
+        ? '✓ Location check ON — stamps allowed only inside ' + radiusNow + ' m of ' + esc(locPair ? locPair.lat : shop.shopLat) + ', ' + esc(locPair ? locPair.lng : shop.shopLng) + '.'
         : '✓ Coordinates saved — Location check OFF. Stamps are allowed from anywhere.');
     var staffUrl = safeUrl(links.staff);
     var demo = demoInfo();
@@ -3074,11 +3126,12 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
             '<label class="field full"><span>Reward name</span><input data-key="rewardText" value="' + esc(shop.rewardText || '') + '"></label>' +
             '<label class="field full"><span>Address</span><input data-key="address" value="' + esc(shop.address || '') + '"></label>' +
             '<label class="field full"><span>Public page URL <span class="opt">optional — GitHub Pages</span></span><input data-key="pageUrl" value="' + esc(shop.pageUrl || '') + '" placeholder="https://user.github.io/loyalty-card/"><span class="hint">For automatic GPS radius, host this index.html on GitHub Pages and paste that URL. Leave blank to use the /exec page.</span></label>' +
+            '<label class="field full"><span>Deploy URL <span class="opt">/exec — used by every QR</span></span><input data-key="webAppUrl" value="' + esc(shop.webAppUrl || '') + '" placeholder="https://script.google.com/macros/s/…/exec"><span class="hint">Copy it from Deploy → Manage deployments. It must end in /exec. A /dev link never opens for customers.</span></label>' +
             '<div class="field full"><span>Shop location</span><button class="btn ghost small" type="button" data-action="useMyLocation">Use my current location</button><span class="hint">Stand at the counter when you tap this. Customers can add stamps only inside the radius below.</span><span class="hint">' + locStatus + '</span></div>' +
-            '<label class="field"><span>Latitude</span><input data-key="shopLat" value="' + esc(shop.shopLat || '') + '" inputmode="decimal" placeholder="e.g. 14.4426"></label>' +
+            '<label class="field"><span>Latitude</span><input data-key="shopLat" value="' + esc(shop.shopLat || '') + '" inputmode="decimal" placeholder="e.g. 13.210600, 79.093111"><span class="hint">Paste a Google Maps link, or both numbers: 13.210600, 79.093111 — both boxes fill on Save.</span></label>' +
             '<label class="field"><span>Longitude</span><input data-key="shopLng" value="' + esc(shop.shopLng || '') + '" inputmode="decimal" placeholder="e.g. 79.9865"></label>' +
-            '<label class="field"><span>Shop radius (metres)</span><input data-key="shopRadiusM" value="' + esc(shop.shopRadiusM || '150') + '" inputmode="numeric"><span class="hint">Recommended 200–500 m. Outside this radius the stamp is blocked with a distance message.</span></label>' +
-            '<label class="field"><span>Location check</span><select data-key="geoRequired"><option value="yes"' + (String(shop.geoRequired || 'yes').toLowerCase() === 'yes' ? ' selected' : '') + '>On — stamps only at the shop</option><option value="no"' + (String(shop.geoRequired || '').toLowerCase() === 'no' ? ' selected' : '') + '>Off — stamp from anywhere</option></select><span class="hint">GPS works on the GitHub Pages link. Inside the Apps Script page the browser blocks GPS, so staff can verify with their PIN.</span></label>' +
+            '<label class="field"><span>Shop radius (metres)</span><input data-key="shopRadiusM" value="' + esc(shop.shopRadiusM || '150') + '" inputmode="numeric"><span class="hint">Type metres: 200, 300 or 500. You can also type 0.5 km or 0.5 — it saves as 500 m.</span><span class="radius-presets" style="display:flex;gap:6px;margin-top:6px"><button type="button" class="chip-btn" data-action="setRadius" data-value="200">200 m</button><button type="button" class="chip-btn" data-action="setRadius" data-value="300">300 m</button><button type="button" class="chip-btn" data-action="setRadius" data-value="500">500 m</button></span></label>' +
+            '<label class="field"><span>Location check</span><select data-key="geoRequired"><option value="yes"' + (locOn ? ' selected' : '') + '>On — stamps only at the shop</option><option value="no"' + (locOn ? '' : ' selected') + '>Off — stamp from anywhere</option></select><span class="hint">GPS works on the GitHub Pages link. Inside the Apps Script page the browser blocks GPS, so staff can verify with their PIN.</span></label>' +
             '<label class="field"><span>Referral discount %</span><input data-key="referralPercent" value="' + esc(shop.referralPercent || '5') + '" inputmode="numeric"><span class="hint">Each friend who joins gives this % off to the referrer.</span></label>' +
             '<label class="field"><span>Reward ticket valid (hours)</span><input data-key="rewardResetHours" value="' + esc(shop.rewardResetHours || '2') + '" inputmode="numeric"><span class="hint">After scratching, the card resets automatically.</span></label>' +
             '<label class="field"><span>Staff PIN</span><input data-key="staffPin" type="password" inputmode="numeric" placeholder="' + (shop.staffPinSet ? 'Set — blank to keep' : 'Not set') + '"></label>' +
@@ -3097,6 +3150,7 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
             '<button class="chip-btn" type="button" data-action="maint" data-kind="fillQr">Fill QR links</button>' +
             '<button class="chip-btn" type="button" data-action="maint" data-kind="backfill">Fix tokens</button>' +
             '<button class="chip-btn" type="button" data-action="maint" data-kind="renumber">Fix stamp totals</button>' +
+            '<button class="chip-btn" type="button" data-action="maint" data-kind="fixLinks">Fix QR links</button>' +
             '<button class="chip-btn" type="button" data-action="maint" data-kind="testCard">Test card URL</button>' +
             '<button class="chip-btn" type="button" data-action="maint" data-kind="testWhatsApp">Test WhatsApp</button>' +
             '<button class="chip-btn" type="button" data-action="maint" data-kind="seedDemo">Load all demo data</button>' +
@@ -3154,6 +3208,29 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
 
   async function saveOwnerSettings(form) {
     var shop = (S.ownerData && S.ownerData.shop) || {};
+    var latField = form.querySelector('[data-key="shopLat"]');
+    var lngField = form.querySelector('[data-key="shopLng"]');
+    if (latField && lngField) {
+      var pairNow = coordPairText_(latField.value) || coordPairText_(lngField.value);
+      if (pairNow) {
+        latField.value = String(pairNow.lat);
+        lngField.value = String(pairNow.lng);
+      }
+    }
+    var radiusField = form.querySelector('[data-key="shopRadiusM"]');
+    if (radiusField) {
+      var radiusText = String(radiusField.value || '').trim().toLowerCase().replace(/,/g, '');
+      var kmMatch = radiusText.match(/^([0-9]+(?:\.[0-9]+)?)\s*(?:km|kms|kilometre|kilometres|kilometer|kilometers)$/);
+      if (kmMatch) {
+        radiusField.value = String(Math.round(parseFloat(kmMatch[1]) * 1000));
+      } else {
+        var mRadius = radiusText.match(/^([0-9]+(?:\.[0-9]+)?)\s*(?:m|mtr|mtrs|metre|metres|meter|meters)?$/);
+        if (mRadius) {
+          var rValue = parseFloat(mRadius[1]);
+          radiusField.value = String(rValue > 0 && rValue < 10 && mRadius[1].indexOf('.') >= 0 ? Math.round(rValue * 1000) : Math.round(rValue));
+        }
+      }
+    }
     var fields = $$('[data-key]', form);
     var changes = [];
     fields.forEach(function (input) {
@@ -3194,7 +3271,7 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
   function maintenance(kind) {
     var actionMap = {
       repair: 'repair', fillQr: 'fillQr', backfill: 'backfill', renumber: 'renumber',
-      testCard: 'testCard', testWhatsApp: 'testWhatsApp', purgeDemo: 'purgeDemo', seedDemo: 'seedDemo'
+      fixLinks: 'fixLinks', testCard: 'testCard', testWhatsApp: 'testWhatsApp', purgeDemo: 'purgeDemo', seedDemo: 'seedDemo'
     };
     var action = actionMap[kind];
     if (!action) return;
@@ -3214,7 +3291,7 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
     try {
       var result = await callApi(action, { adminPin: S.adminPin });
       toast(result.message || 'Done.', 'good');
-      if (kind === 'purgeDemo' || kind === 'seedDemo' || kind === 'repair' || kind === 'fillQr' || kind === 'renumber') {
+      if (kind === 'purgeDemo' || kind === 'seedDemo' || kind === 'repair' || kind === 'fillQr' || kind === 'renumber' || kind === 'fixLinks') {
         closeModal();
         loadOwner();
       } else {
@@ -3548,6 +3625,11 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
       if (action === 'staffGeoVerify') { staffGeoVerifyPrompt(); return; }
       if (action === 'revealScratch') { finishScratch(); return; }
       if (action === 'useMyLocation') { fillOwnerLocation(el); return; }
+      if (action === 'setRadius') {
+        var radiusInput = $('#ownerSettingsForm [data-key="shopRadiusM"]');
+        if (radiusInput) radiusInput.value = el.getAttribute('data-value') || '';
+        return;
+      }
       if (action === 'checkinDone') { if (S.card) renderCard(S.card); else renderShopCheckin(); return; }
       if (action === 'myCard') { if (S.card) renderCard(S.card); else openSession(); return; }
       if (action === 'shopCheckin') { S.autoTried = false; renderShopCheckin(); return; }
@@ -3566,6 +3648,14 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
       if (action === 'closeModal') { closeModal(); return; }
       if (action === 'tab') { switchStaffTab(el.getAttribute('data-tab')); return; }
       if (action === 'tabSearch') { switchStaffTab('search'); return; }
+      if (action === 'pickCustomer') {
+        var pick = el.getAttribute('data-name') || '';
+        S.searchQuery = pick;
+        var searchInput = $('#staffSearch');
+        if (searchInput) searchInput.value = pick;
+        runSearch(pick);
+        return;
+      }
       if (action === 'stamp') { staffStamp(el.getAttribute('data-id')); return; }
       if (action === 'redeem') { confirmRedeem(el.getAttribute('data-id'), el.getAttribute('data-name') || ''); return; }
       if (action === 'doRedeem') { doRedeem(el.getAttribute('data-id')); return; }
@@ -3692,5 +3782,5 @@ html.fit-frame .modal-panel{max-height:calc(var(--app-vh,100dvh) * .84)}
 })();
 
 </script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a69462e52872fc3c',t:'MTc5NzE1ODgwMA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a69462e52872fc3c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a694f3943e07c6e2',t:'MTc5NzE2NDcyNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a694f3943e07c6e2',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
